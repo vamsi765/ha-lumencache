@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, patch
 
 import aiomqtt
 import pytest
+import voluptuous as vol
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.data_entry_flow import FlowResultType
 from pylumencache.transports.mqtt import MqttTransport
@@ -218,6 +219,91 @@ async def test_discover_socket_cards_returns_hail_replies(hass, controller):
         )
     assert result == {"socket_cards": [{"serial_number": "card1", "model": "SC-PV2"}]}
     assert _sent(controller) == [{"e": 9, "g": 0}]
+
+
+async def test_assign_gid_sends_persistent_assignment(hass, controller):
+    await setup(hass)
+    await hass.services.async_call(
+        DOMAIN, "assign_gid", {"serial_number": "new-card", "gid": 60, "confirm": True}, blocking=True
+    )
+    assert _sent(controller) == [{"e": 32, "gid": 60, "hsn": "new-card", "store": 1}]
+
+
+@pytest.mark.parametrize("fields", [
+    {"serial_number": "new-card", "gid": 14, "confirm": True},
+    {"serial_number": "new-card", "gid": 250, "confirm": True},
+    {"serial_number": "HSN14", "gid": 60, "confirm": True},
+])
+async def test_assign_gid_rejects_conflicts_and_invalid_input(hass, controller, fields):
+    from homeassistant.exceptions import HomeAssistantError
+
+    await setup(hass)
+    await wait_for(hass, lambda: hass.states.get("light.sc_cc2_50w") is not None)
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(DOMAIN, "assign_gid", fields, blocking=True)
+    assert _sent(controller) == []
+
+
+@pytest.mark.parametrize("fields", [
+    {"serial_number": "new-card", "gid": 60, "confirm": False},
+    {"serial_number": "new-card", "gid": 0, "confirm": True},
+])
+def test_assign_gid_schema_rejects_invalid_input(fields):
+    from custom_components.lumencache import ASSIGN_GID_SCHEMA
+
+    with pytest.raises(vol.Invalid):
+        ASSIGN_GID_SCHEMA(fields)
+
+
+async def test_socket_inventory_returns_cached_hierarchy(hass, controller):
+    from pylumencache.domain.events import DeviceAnnounced
+
+    entry = await setup(hass)
+    await wait_for(hass, lambda: hass.states.get("light.sc_cc2_50w") is not None)
+    entry.runtime_data.model.apply(DeviceAnnounced(4, "socket", "Socket_2", None, 36, 2))
+    result = await hass.services.async_call(
+        DOMAIN, "socket_inventory", {"pdm_gid": 2}, blocking=True, return_response=True
+    )
+    assert result == {"source": "cached", "pdms": [{
+        "gid": 2, "name": "PDM_RJ", "sockets": [{
+            "gid": 4, "name": "Socket_2", "cards": [
+                {"gid": 14, "name": "SC-CC2-50W", "serial_number": "HSN14"}
+            ]
+        }]
+    }]}
+
+
+@pytest.mark.parametrize(("action", "code"), [("add", 5), ("remove", 6)])
+async def test_zone_membership_sends_typed_command(hass, controller, action, code):
+    await setup(hass)
+    await wait_for(hass, lambda: hass.states.get("light.sc_cc2_50w") is not None)
+    await hass.services.async_call(
+        DOMAIN, "zone_membership", {"gid": 14, "zone_id": 250, "action": action, "confirm": True}, blocking=True
+    )
+    assert _sent(controller) == [{"e": 49, "g": 14, "a": code, "zid": 250, "store": 1}]
+
+
+async def test_zone_membership_rejects_non_card(hass, controller):
+    from homeassistant.exceptions import ServiceValidationError
+
+    await setup(hass)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "zone_membership", {"gid": 2, "zone_id": 250, "action": "add", "confirm": True}, blocking=True
+        )
+    assert _sent(controller) == []
+
+
+@pytest.mark.parametrize(("query", "code"), [
+    ("ping", 8), ("config", 10), ("heartbeat", 11), ("status", 13), ("zones", 49),
+])
+async def test_query_device_sends_request(hass, controller, query, code):
+    await setup(hass)
+    await hass.services.async_call(DOMAIN, "query_device", {"gid": 14, "query": query}, blocking=True)
+    expected = {"e": code, "g": 14}
+    if query == "zones":
+        expected["a"] = 9
+    assert _sent(controller) == [expected]
 
 
 async def test_diagnostics_hide_secrets(hass, controller):

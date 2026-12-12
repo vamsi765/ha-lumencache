@@ -19,18 +19,30 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
-from pylumencache import Change, LumenCache, NotConnectedError, SystemModel, UnsupportedError
+from pylumencache import (
+    AssignGid,
+    Category,
+    Change,
+    DeviceQuery,
+    LumenCache,
+    NotConnectedError,
+    SystemModel,
+    UnsupportedError,
+    ZoneMembership,
+)
 
 from .connection import cache_from
 from .const import (
     ATTR_COMMAND,
     ATTR_SYSTEM,
+    CONF_ZONES,
     CONNECT_TIMEOUT,
     DOMAIN,
     NO_DEVICES_DELAY,
     SAVE_DELAY,
     SERVICE_SEND_RAW,
 )
+from .helpers import parse_zones
 from .presets import PresetStore, async_register
 
 _LOGGER = logging.getLogger(__name__)
@@ -56,6 +68,26 @@ SEND_RAW_SCHEMA = vol.Schema({
     vol.Optional(ATTR_SYSTEM): cv.string,
 })
 DISCOVER_SCHEMA = vol.Schema({vol.Optional(ATTR_SYSTEM): cv.string})
+ASSIGN_GID_SCHEMA = vol.Schema({
+    vol.Required("serial_number"): vol.All(cv.string, vol.Strip, vol.Length(min=1)),
+    vol.Required("gid"): vol.All(vol.Coerce(int), vol.Range(min=1, max=65534)),
+    vol.Required("confirm"): vol.In([True]),
+    vol.Optional(ATTR_SYSTEM): cv.string,
+})
+GID = vol.All(vol.Coerce(int), vol.Range(min=1, max=65534))
+INVENTORY_SCHEMA = vol.Schema({vol.Optional("pdm_gid"): GID, vol.Optional(ATTR_SYSTEM): cv.string})
+MEMBERSHIP_SCHEMA = vol.Schema({
+    vol.Required("gid"): GID,
+    vol.Required("zone_id"): GID,
+    vol.Required("action"): vol.In(["add", "remove"]),
+    vol.Required("confirm"): vol.In([True]),
+    vol.Optional(ATTR_SYSTEM): cv.string,
+})
+QUERY_SCHEMA = vol.Schema({
+    vol.Required("gid"): GID,
+    vol.Required("query"): vol.In(["ping", "config", "heartbeat", "status", "zones"]),
+    vol.Optional(ATTR_SYSTEM): cv.string,
+})
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
@@ -92,10 +124,76 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             for reply in replies if reply.category == 37 and reply.hsn
         ]}
 
+    async def require_admin(call: ServiceCall) -> None:
+        if call.context.user_id:
+            user = await hass.auth.async_get_user(call.context.user_id)
+            if user is None or not user.is_admin:
+                raise ServiceValidationError("Only administrators can change device configuration")
+
+    async def send_typed(entry: LumenCacheConfigEntry, command: Any) -> None:
+        try:
+            await entry.runtime_data.cache.send(command)
+        except NotConnectedError as err:
+            raise HomeAssistantError("Not connected to the LumenCache system") from err
+        except UnsupportedError as err:
+            raise HomeAssistantError("This connection does not support this command") from err
+
+    async def assign_gid(call: ServiceCall) -> None:
+        """Assign a persistent GID, without assuming cached inventory is complete."""
+        await require_admin(call)
+        entry = selected_entry(call)
+        gid = call.data["gid"]
+        serial = call.data["serial_number"]
+        model = entry.runtime_data.model
+        if gid in model.devices or gid in parse_zones(entry.options.get(CONF_ZONES, "")):
+            raise ServiceValidationError("GID is already present in the cached inventory or configured zones")
+        if any(device.hsn == serial for device in model.devices.values()):
+            raise ServiceValidationError("Serial number is already present in the cached inventory")
+        await send_typed(entry, AssignGid(serial, gid, persist=True))
+
+    async def socket_inventory(call: ServiceCall) -> dict[str, Any]:
+        """Return the remembered hierarchy, not a live occupancy check."""
+        model = selected_entry(call).runtime_data.model
+        pdms = sorted(
+            (d for d in model.devices.values() if d.category == Category.PDM
+             and (call.data.get("pdm_gid") is None or d.gid == call.data["pdm_gid"])),
+            key=lambda d: d.gid,
+        )
+        return {"source": "cached", "pdms": [
+            {"gid": pdm.gid, "name": pdm.name, "sockets": [
+                {"gid": item.socket.gid, "name": item.socket.name, "cards": [
+                    {"gid": card.gid, "name": card.name, "serial_number": card.hsn}
+                    for card in item.cards
+                ]}
+                for item in model.pdm_sockets(pdm.gid)
+            ]}
+            for pdm in pdms
+        ]}
+
+    async def zone_membership(call: ServiceCall) -> None:
+        await require_admin(call)
+        entry = selected_entry(call)
+        device = entry.runtime_data.model.devices.get(call.data["gid"])
+        if device is None or device.category != Category.SOCKET_CARD:
+            raise ServiceValidationError("GID is not a socket card in the cached inventory")
+        await send_typed(entry, ZoneMembership(call.data["gid"], call.data["action"], call.data["zone_id"], True))
+
+    async def query_device(call: ServiceCall) -> None:
+        entry = selected_entry(call)
+        gid, query = call.data["gid"], call.data["query"]
+        command = ZoneMembership(gid, "list") if query == "zones" else DeviceQuery(gid, query)
+        await send_typed(entry, command)
+
     hass.services.async_register(DOMAIN, SERVICE_SEND_RAW, send_raw, schema=SEND_RAW_SCHEMA)
     hass.services.async_register(
         DOMAIN, "discover_socket_cards", discover, schema=DISCOVER_SCHEMA, supports_response=SupportsResponse.ONLY
     )
+    hass.services.async_register(DOMAIN, "assign_gid", assign_gid, schema=ASSIGN_GID_SCHEMA)
+    hass.services.async_register(
+        DOMAIN, "socket_inventory", socket_inventory, schema=INVENTORY_SCHEMA, supports_response=SupportsResponse.ONLY
+    )
+    hass.services.async_register(DOMAIN, "zone_membership", zone_membership, schema=MEMBERSHIP_SCHEMA)
+    hass.services.async_register(DOMAIN, "query_device", query_device, schema=QUERY_SCHEMA)
     presets = PresetStore(hass)
     await presets.async_load()
     async_register(hass, presets)

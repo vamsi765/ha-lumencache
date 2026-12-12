@@ -14,13 +14,14 @@ Control a [LumenCache](https://www.lumencache.com) ReNetA lighting system entire
 - A **brightness × color-temperature card** (`custom:lumencache-card`): color temperature across, brightness up, a fade time, and a card editor for every setting. See [The brightness × color card](#the-brightness--color-card).
 - Optionally, the color temperatures your lights can be set to, in the integration's options (for example `2700, 3000, 3500, 4000, 5000`). They set the lights' range and are shown by the card.
 - The inventory is saved between restarts, because the system does not keep it on the broker.
-- Services: `lumencache.set_light`, `lumencache.discover_socket_cards` (hail GID 0), and `lumencache.send_raw` (any command).
+- Services include `lumencache.set_light`, `lumencache.discover_socket_cards`, `lumencache.socket_inventory`,
+  `lumencache.assign_gid`, `lumencache.zone_membership`, `lumencache.query_device`, and `lumencache.send_raw`.
 - A diagnostics download with the host, credentials, Prefix Topic and serial numbers removed.
 - A repair issue when the integration is connected but no device is announced for 10 minutes, which usually means a wrong Prefix Topic.
 - **Reconfigure** from the integration's menu, to change the host, credentials or Prefix Topic without removing the system.
 - **State is assumed.** The system does not report the state of a light. A light shows the state of the last command sent through the system (by this integration, a wall switch or any other client). Fixtures that belong to a zone do not follow zone commands, because zone membership cannot be read.
 
-Not yet: wall-switch events, zone membership services, commissioning, reboot and reset, and the other services listed below. The color temperature range (default 2700 to 6500 K) is a setting because the fixtures' real range is not known yet.
+Not yet: wall-switch events, confirmed zone-membership lists, other commissioning operations, reboot and reset, and the other services listed below. The color temperature range (default 2700 to 6500 K) is a setting because the fixtures' real range is not known yet.
 
 The protocol library is in its own repository, [pylumencache](https://github.com/vamsi765/pylumencache), together with the protocol description.
 
@@ -122,16 +123,17 @@ To add another ReNetA system, repeat step 1. Each system keeps its own options.
 
 ## Services
 
-`lumencache.set_light`, `lumencache.discover_socket_cards` and `lumencache.send_raw` exist now; the others are *(planned)*.
+The actions marked available below exist now; the others are *(planned)*.
 
 | Service | Purpose |
 |---|---|
 | `lumencache.set_light` | Precise brightness (0.1% steps), color temperature and fade, for lights or zones. Available now |
 | `lumencache.discover_socket_cards` | Hail GID 0 and return socket card replies. Available now |
-| `lumencache.add_to_zone`, `remove_from_zone`, `list_device_zones` | Zone membership: add (with optional zone defaults), remove, and list a device's zones |
+| `lumencache.socket_inventory` | Return cached PDM/socket/card hierarchy; not a live occupancy query. Available now |
+| `lumencache.zone_membership` | Send persistent add/remove requests for a card and zone. Available now |
 | `lumencache.hail` | Look up what is at a GID (the default, GID 0, lists devices not yet commissioned) |
-| `lumencache.query_device` | Ask a device to ping, send its heartbeat, report its status, or dump its configuration |
-| `lumencache.assign_gid` | Commission a device (optionally persist) |
+| `lumencache.query_device` | Request ping, heartbeat, status, configuration, or zone membership; no response is guaranteed. Available now |
+| `lumencache.assign_gid` | Persistently assign a GID to a card by serial number |
 | `lumencache.set_drive_current` | Set drive current and defaults (optionally persist) |
 | `lumencache.set_socket_mode` | Change a socket card's operating mode |
 | `lumencache.reboot` | Reboot a device (by GID) |
@@ -141,6 +143,15 @@ To add another ReNetA system, repeat step 1. Each system keeps its own options.
 System-level services take an optional `system` field. With one system it is filled in automatically; with several it is required.
 
 To find cards reporting at GID 0, run **LumenCache: Discover uncommissioned socket cards** in Developer Tools → Actions and view the response. It waits three seconds for replies and returns serial numbers and models; an empty list does not prove there are no cards. Hail replies may not reliably indicate whether a device is actually uncommissioned. This action does not assign GIDs or create lights. No command is currently known to refresh the commissioned inventory: the system announces it when it reconnects, including after a restart. The integration creates lights automatically from those announcements and saves the inventory.
+
+**LumenCache: Assign socket card GID** sends a persistent GID assignment by exact serial number. Verify the physical card and choose a GID unused by any device or zone before confirming. The action blocks conflicts in the integration's cached device inventory and configured zones, but that inventory can be stale or incomplete and cannot prove a GID is free. Discovery at GID 0 also does not prove a card needs commissioning. A successful action only means the command was sent, not that the card accepted it. The inventory is not automatically refreshed or pruned; a system reconnect may be needed for a new announcement. Do not reuse an old GID without independently confirming it is free.
+
+**LumenCache: List cached PDM sockets** returns the remembered hierarchy, optionally filtered by PDM GID.
+Removed cards may still appear and new cards may be missing. **LumenCache: Change socket card zone membership**
+sends a persistent add or remove request for a known card GID and zone ID, after confirmation. Confirm the card
+and zone independently first; cached entries may be stale, and sending does not establish that a card accepted
+the request. **LumenCache: Request device information** sends a query without waiting for a reply. No usable
+zone-membership response has been confirmed. These operations have not been verified on physical hardware.
 
 The standard `light.turn_on` / `light.turn_off` services also work, so voice assistants and existing automations behave normally.
 

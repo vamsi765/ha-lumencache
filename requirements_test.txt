@@ -4,4 +4,4 @@ pytest-homeassistant-custom-component
 home-assistant-frontend
 ruff
 # The protocol library
-pylumencache>=0.2.0
+pylumencache>=0.3.0

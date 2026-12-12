@@ -29,6 +29,97 @@ set_light:
           unit_of_measurement: s
           mode: box
 
+socket_inventory:
+  fields:
+    pdm_gid:
+      selector:
+        number:
+          min: 1
+          max: 65534
+          mode: box
+    system:
+      selector:
+        config_entry:
+          integration: lumencache
+
+zone_membership:
+  fields:
+    gid:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 65534
+          mode: box
+    zone_id:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 65534
+          mode: box
+    action:
+      required: true
+      selector:
+        select:
+          options:
+            - add
+            - remove
+    confirm:
+      required: true
+      selector:
+        boolean:
+    system:
+      selector:
+        config_entry:
+          integration: lumencache
+
+query_device:
+  fields:
+    gid:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 65534
+          mode: box
+    query:
+      required: true
+      selector:
+        select:
+          options:
+            - ping
+            - config
+            - heartbeat
+            - status
+            - zones
+    system:
+      selector:
+        config_entry:
+          integration: lumencache
+
+assign_gid:
+  fields:
+    serial_number:
+      required: true
+      selector:
+        text:
+    gid:
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 65534
+          mode: box
+    confirm:
+      required: true
+      selector:
+        boolean:
+    system:
+      selector:
+        config_entry:
+          integration: lumencache
+
 discover_socket_cards:
   fields:
     system:

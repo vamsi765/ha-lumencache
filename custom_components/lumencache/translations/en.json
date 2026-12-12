@@ -79,6 +79,44 @@
         }
       }
     },
+    "socket_inventory": {
+      "name": "List cached PDM sockets",
+      "description": "Show remembered PDMs, sockets and cards. This is not a live occupancy check; removed cards may remain and new cards may be missing.",
+      "fields": {
+        "pdm_gid": {"name": "PDM GID", "description": "Optionally limit results to one PDM."},
+        "system": {"name": "System", "description": "Which system to query. Not needed with only one."}
+      }
+    },
+    "zone_membership": {
+      "name": "Change socket card zone membership",
+      "description": "Send a persistent add or remove request. Verify the card and zone first; the cached inventory may be stale. The system does not confirm acceptance.",
+      "fields": {
+        "gid": {"name": "Card GID", "description": "GID of the socket card, not the PDM socket."},
+        "zone_id": {"name": "Zone ID", "description": "The existing zone to change."},
+        "action": {"name": "Action", "description": "Add or remove the card."},
+        "confirm": {"name": "Confirm", "description": "Confirm the card and zone have been verified. The change persists through reboot."},
+        "system": {"name": "System", "description": "Which system to use. Not needed with only one."}
+      }
+    },
+    "query_device": {
+      "name": "Request device information",
+      "description": "Send a query without waiting for a reply. A response is not guaranteed and zone membership replies are not yet understood.",
+      "fields": {
+        "gid": {"name": "Device GID", "description": "GID of the device to query."},
+        "query": {"name": "Query", "description": "Select ping, config, heartbeat, status or zone membership."},
+        "system": {"name": "System", "description": "Which system to query. Not needed with only one."}
+      }
+    },
+    "assign_gid": {
+      "name": "Assign socket card GID",
+      "description": "Permanently assign a GID to a card by serial number. Verify the card and that the GID is unused throughout the system; the cached inventory can be incomplete or stale. This action does not verify that the card accepted the assignment.",
+      "fields": {
+        "serial_number": {"name": "Serial number", "description": "Exact serial number of the card."},
+        "gid": {"name": "GID", "description": "An unused device GID, not a zone ID."},
+        "confirm": {"name": "Confirm", "description": "Confirm the card and GID have been checked. The change persists through reboot."},
+        "system": {"name": "System", "description": "Which system to use. Not needed with only one."}
+      }
+    },
     "discover_socket_cards": {
       "name": "Discover uncommissioned socket cards",
       "description": "Hail devices at GID 0 and return socket card replies. Does not refresh the commissioned inventory or change devices.",
