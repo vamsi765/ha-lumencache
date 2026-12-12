@@ -12,7 +12,7 @@ from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, Platform
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import issue_registry as ir
@@ -55,11 +55,11 @@ SEND_RAW_SCHEMA = vol.Schema({
     vol.Required(ATTR_COMMAND): vol.All(dict, vol.Schema({vol.Required("e"): vol.Coerce(int)}, extra=vol.ALLOW_EXTRA)),
     vol.Optional(ATTR_SYSTEM): cv.string,
 })
+DISCOVER_SCHEMA = vol.Schema({vol.Optional(ATTR_SYSTEM): cv.string})
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
-    async def send_raw(call: ServiceCall) -> None:
-        """Send any command to a system: the one given, or the only one set up."""
+    def selected_entry(call: ServiceCall) -> LumenCacheConfigEntry:
         entries = hass.config_entries.async_loaded_entries(DOMAIN)
         if ATTR_SYSTEM in call.data:
             entries = [e for e in entries if e.entry_id == call.data[ATTR_SYSTEM]]
@@ -67,14 +67,35 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             raise ServiceValidationError(
                 "Give the system (config entry id) to send to" if entries else "No LumenCache system is loaded"
             )
+        return entries[0]
+
+    async def send_raw(call: ServiceCall) -> None:
+        """Send any command to a system: the one given, or the only one set up."""
         try:
-            await entries[0].runtime_data.cache.send_raw(call.data[ATTR_COMMAND])
+            await selected_entry(call).runtime_data.cache.send_raw(call.data[ATTR_COMMAND])
         except NotConnectedError as err:
             raise HomeAssistantError("Not connected to the LumenCache system") from err
         except UnsupportedError as err:
             raise HomeAssistantError("This connection does not take raw commands") from err
 
+    async def discover(call: ServiceCall) -> dict[str, Any]:
+        """Hail GID 0 and collect socket card responses without changing devices."""
+        cache = selected_entry(call).runtime_data.cache
+        try:
+            replies = await cache.discover()
+        except NotConnectedError as err:
+            raise HomeAssistantError("Not connected to the LumenCache system") from err
+        except UnsupportedError as err:
+            raise HomeAssistantError("This connection does not support discovery") from err
+        return {"socket_cards": [
+            {"serial_number": reply.hsn, "model": reply.model}
+            for reply in replies if reply.category == 37 and reply.hsn
+        ]}
+
     hass.services.async_register(DOMAIN, SERVICE_SEND_RAW, send_raw, schema=SEND_RAW_SCHEMA)
+    hass.services.async_register(
+        DOMAIN, "discover_socket_cards", discover, schema=DISCOVER_SCHEMA, supports_response=SupportsResponse.ONLY
+    )
     presets = PresetStore(hass)
     await presets.async_load()
     async_register(hass, presets)

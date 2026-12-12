@@ -79,6 +79,16 @@
         }
       }
     },
+    "discover_socket_cards": {
+      "name": "Discover uncommissioned socket cards",
+      "description": "Hail devices at GID 0 and return socket card replies. Does not refresh the commissioned inventory or change devices.",
+      "fields": {
+        "system": {
+          "name": "System",
+          "description": "Which system to query. Not needed with only one."
+        }
+      }
+    },
     "send_raw": {
       "name": "Send raw command",
       "description": "Send any ReNetA command to the system. Use with care.",

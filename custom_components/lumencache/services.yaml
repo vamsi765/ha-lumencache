@@ -29,6 +29,13 @@ set_light:
           unit_of_measurement: s
           mode: box
 
+discover_socket_cards:
+  fields:
+    system:
+      selector:
+        config_entry:
+          integration: lumencache
+
 send_raw:
   fields:
     command:

@@ -14,7 +14,7 @@ Control a [LumenCache](https://www.lumencache.com) ReNetA lighting system entire
 - A **brightness × color-temperature card** (`custom:lumencache-card`): color temperature across, brightness up, a fade time, and a card editor for every setting. See [The brightness × color card](#the-brightness--color-card).
 - Optionally, the color temperatures your lights can be set to, in the integration's options (for example `2700, 3000, 3500, 4000, 5000`). They set the lights' range and are shown by the card.
 - The inventory is saved between restarts, because the system does not keep it on the broker.
-- Services: `lumencache.set_light` (brightness in 0.1% steps, with color temperature and transition) and `lumencache.send_raw` (any command).
+- Services: `lumencache.set_light`, `lumencache.discover_socket_cards` (hail GID 0), and `lumencache.send_raw` (any command).
 - A diagnostics download with the host, credentials, Prefix Topic and serial numbers removed.
 - A repair issue when the integration is connected but no device is announced for 10 minutes, which usually means a wrong Prefix Topic.
 - **Reconfigure** from the integration's menu, to change the host, credentials or Prefix Topic without removing the system.
@@ -122,11 +122,12 @@ To add another ReNetA system, repeat step 1. Each system keeps its own options.
 
 ## Services
 
-`lumencache.set_light` and `lumencache.send_raw` exist now; the others are *(planned)*.
+`lumencache.set_light`, `lumencache.discover_socket_cards` and `lumencache.send_raw` exist now; the others are *(planned)*.
 
 | Service | Purpose |
 |---|---|
 | `lumencache.set_light` | Precise brightness (0.1% steps), color temperature and fade, for lights or zones. Available now |
+| `lumencache.discover_socket_cards` | Hail GID 0 and return socket card replies. Available now |
 | `lumencache.add_to_zone`, `remove_from_zone`, `list_device_zones` | Zone membership: add (with optional zone defaults), remove, and list a device's zones |
 | `lumencache.hail` | Look up what is at a GID (the default, GID 0, lists devices not yet commissioned) |
 | `lumencache.query_device` | Ask a device to ping, send its heartbeat, report its status, or dump its configuration |
@@ -138,6 +139,8 @@ To add another ReNetA system, repeat step 1. Each system keeps its own options.
 | `lumencache.send_raw` | Send any ReNetA command, as a fallback. Available now |
 
 System-level services take an optional `system` field. With one system it is filled in automatically; with several it is required.
+
+To find cards reporting at GID 0, run **LumenCache: Discover uncommissioned socket cards** in Developer Tools → Actions and view the response. It waits three seconds for replies and returns serial numbers and models; an empty list does not prove there are no cards. Hail replies may not reliably indicate whether a device is actually uncommissioned. This action does not assign GIDs or create lights. No command is currently known to refresh the commissioned inventory: the system announces it when it reconnects, including after a restart. The integration creates lights automatically from those announcements and saves the inventory.
 
 The standard `light.turn_on` / `light.turn_off` services also work, so voice assistants and existing automations behave normally.
 
@@ -250,6 +253,23 @@ The protocol library, the protocol spec (`asyncapi.yaml`, `protocol.md`) and the
 ## Contributing
 
 Issues and pull requests are welcome. The project is pre-alpha, so for larger changes please open an issue first. Please keep changes typed and tested, and do not include credentials, MAC addresses or other identifying data in fixtures or issue reports.
+
+### Versions and releases
+
+The integration and `pylumencache` have independent versions. The integration version is the `version` in
+`custom_components/lumencache/manifest.json`; the library requirement in that file is a separate minimum version.
+Commits to `main` are development snapshots and do not each need an integration version bump.
+
+Before releasing an integration version:
+
+1. Choose a new integration version using semantic versioning: patch for fixes, minor for backwards-compatible
+   features, and major for breaking changes. While the integration is pre-1.0, breaking changes may instead
+   increment the minor version; describe them in the release notes.
+2. Update the integration version in `custom_components/lumencache/manifest.json`. If the change needs a newer
+   `pylumencache`, update its minimum version there and in `requirements_test.txt`.
+3. Ensure the required library version is published on PyPI, run the tests and validation, and commit the changes.
+4. Tag the integration commit with `v` followed by the manifest version, for example `v0.1.0`, and publish a
+   GitHub release with notes describing changes, breaking changes and any upgrade steps.
 
 ## License
 

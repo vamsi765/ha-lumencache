@@ -1,6 +1,6 @@
 """The integration running in Home Assistant on a fake ReNetA system (needs pytest-homeassistant-custom-component)."""
 import json
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import aiomqtt
 import pytest
@@ -195,6 +195,29 @@ async def test_send_raw_needs_a_loaded_system(hass):
     assert await async_setup_component(hass, DOMAIN, {})
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(DOMAIN, "send_raw", {"command": {"e": 10}}, blocking=True)
+
+
+async def test_discover_socket_cards_returns_hail_replies(hass, controller):
+    entry = await setup(hass)
+    transport = entry.runtime_data.cache.transport
+    original_send = transport.send_raw
+
+    async def send_and_reply(command):
+        await original_send(command)
+        for reply in (
+            {"e": 137, "g": 0, "hsn": "card1", "cat": 37, "hwm": "SC-PV2"},
+            {"e": 137, "g": 0, "hsn": "card1", "cat": 37, "hwm": "SC-PV2"},
+            {"e": 137, "g": 0, "hsn": "switch", "cat": 40},
+        ):
+            transport._dispatch(f"{PREFIX}/meta", json.dumps(reply))
+
+    with patch.object(transport, "send_raw", side_effect=send_and_reply), \
+            patch("pylumencache.api.asyncio.sleep", new_callable=AsyncMock):
+        result = await hass.services.async_call(
+            DOMAIN, "discover_socket_cards", {}, blocking=True, return_response=True
+        )
+    assert result == {"socket_cards": [{"serial_number": "card1", "model": "SC-PV2"}]}
+    assert _sent(controller) == [{"e": 9, "g": 0}]
 
 
 async def test_diagnostics_hide_secrets(hass, controller):
