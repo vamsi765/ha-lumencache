@@ -147,7 +147,9 @@ To find cards reporting at GID 0, run **LumenCache: Discover uncommissioned sock
 **LumenCache: Assign socket card GID** sends a persistent GID assignment by exact serial number. Verify the physical card and choose a GID unused by any device or zone before confirming. The action blocks conflicts in the integration's cached device inventory and configured zones, but that inventory can be stale or incomplete and cannot prove a GID is free. Discovery at GID 0 also does not prove a card needs commissioning. A successful action only means the command was sent, not that the card accepted it. The inventory is not automatically refreshed or pruned; a system reconnect may be needed for a new announcement. Do not reuse an old GID without independently confirming it is free.
 
 **LumenCache: List cached PDM sockets** returns the remembered hierarchy, optionally filtered by PDM GID.
-Removed cards may still appear and new cards may be missing. **LumenCache: Change socket card zone membership**
+The unfiltered result includes `unplaced_cards` for cached cards not linked to a known PDM socket; this
+does not establish their physical location. Removed cards may still appear and new cards may be missing.
+**LumenCache: Change socket card zone membership**
 sends a persistent add or remove request for a known card GID and zone ID, after confirmation. Confirm the card
 and zone independently first; cached entries may be stale, and sending does not establish that a card accepted
 the request. **LumenCache: Request device information** sends a query without waiting for a reply. No usable

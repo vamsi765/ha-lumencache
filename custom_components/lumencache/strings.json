@@ -81,7 +81,7 @@
     },
     "socket_inventory": {
       "name": "List cached PDM sockets",
-      "description": "Show remembered PDMs, sockets and cards. This is not a live occupancy check; removed cards may remain and new cards may be missing.",
+      "description": "Show remembered PDMs, sockets and cards, including unplaced cards when not filtered by PDM. This is not a live occupancy check; removed cards may remain and new cards may be missing.",
       "fields": {
         "pdm_gid": {"name": "PDM GID", "description": "Optionally limit results to one PDM."},
         "system": {"name": "System", "description": "Which system to query. Not needed with only one."}

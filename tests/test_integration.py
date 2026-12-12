@@ -264,13 +264,27 @@ async def test_socket_inventory_returns_cached_hierarchy(hass, controller):
     result = await hass.services.async_call(
         DOMAIN, "socket_inventory", {"pdm_gid": 2}, blocking=True, return_response=True
     )
-    assert result == {"source": "cached", "pdms": [{
+    assert result == {"source": "cached", "unplaced_cards": [], "pdms": [{
         "gid": 2, "name": "PDM_RJ", "sockets": [{
             "gid": 4, "name": "Socket_2", "cards": [
                 {"gid": 14, "name": "SC-CC2-50W", "serial_number": "HSN14"}
             ]
         }]
     }]}
+
+
+async def test_socket_inventory_includes_unplaced_cards_only_in_unfiltered_view(hass, controller):
+    from pylumencache.domain.events import DeviceAnnounced
+
+    entry = await setup(hass)
+    await wait_for(hass, lambda: hass.states.get("light.sc_cc2_50w") is not None)
+    entry.runtime_data.model.apply(DeviceAnnounced(11, "card", "SC-CC2-50W", "HSN11", 37, 0))
+    result = await hass.services.async_call(DOMAIN, "socket_inventory", {}, blocking=True, return_response=True)
+    assert {"gid": 11, "name": "SC-CC2-50W", "serial_number": "HSN11", "parent_gid": 0} in result["unplaced_cards"]
+    filtered = await hass.services.async_call(
+        DOMAIN, "socket_inventory", {"pdm_gid": 2}, blocking=True, return_response=True
+    )
+    assert filtered["unplaced_cards"] == []
 
 
 @pytest.mark.parametrize(("action", "code"), [("add", 5), ("remove", 6)])

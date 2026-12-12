@@ -159,7 +159,18 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
              and (call.data.get("pdm_gid") is None or d.gid == call.data["pdm_gid"])),
             key=lambda d: d.gid,
         )
-        return {"source": "cached", "pdms": [
+        placed = {
+            card.gid for pdm in model.devices.values() if pdm.category == Category.PDM
+            for socket in model.pdm_sockets(pdm.gid) for card in socket.cards
+        }
+        unplaced = sorted(
+            (d for d in model.devices.values() if d.category == Category.SOCKET_CARD and d.gid not in placed),
+            key=lambda d: d.gid,
+        ) if "pdm_gid" not in call.data else []
+        return {"source": "cached", "unplaced_cards": [
+            {"gid": card.gid, "name": card.name, "serial_number": card.hsn, "parent_gid": card.parent}
+            for card in unplaced
+        ], "pdms": [
             {"gid": pdm.gid, "name": pdm.name, "sockets": [
                 {"gid": item.socket.gid, "name": item.socket.name, "cards": [
                     {"gid": card.gid, "name": card.name, "serial_number": card.hsn}
